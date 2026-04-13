@@ -38,23 +38,6 @@ description: 用户中心系统
 ------ 权限分配
 ```
 
-### 调用生成
-
-```bash
-curl -X POST http://localhost:8080/code-generator/api/project/generate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "projectName": "user-center",
-    "projectVersion": "1.0.0-SNAPSHOT",
-    "templateVersion": "v5.0.0",
-    "frameworkVersion": "5.0.0",
-    "casVersion": "5.0.0",
-    "basePackage": "com.ucbigdata.wisdomdata.user",
-    "description": "用户中心系统"
-  }' \
-  --output user-center.zip
-```
-
 ### 生成的工程结构
 
 ```

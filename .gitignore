@@ -3,3 +3,7 @@ docs/**/*.*
 .vscode/**/*.*
 docs/06-devops/cicd/Jenkinsfile
 docs/06-devops/deploy/Dockerfile
+.qoder/rules/backend-coding-rules.md
+source_code/**/*.*
+.gitignore
+perm-auth.rar
