@@ -1,0 +1,321 @@
+# SRS 生成配置 - YAML 格式示例
+# 适用于射洪市低保救助服务场景系统
+
+_version: "2.0"
+_description: "YAML 格式的配置文件，更易读和编辑"
+
+project:
+  name: "XX系统需要规格说明书"
+  version: "V1.0"
+  organization: "联通数智科技有限公司"
+  security_level: "保密"
+  date_format: "%Y年%m月%d日"
+
+chapters:
+  # 启用的章节编号列表
+  enabled:
+    - "1"       # 引言
+    - "1.1"     # 目的
+    - "1.2"     # 范围
+    - "1.3"     # 定义
+    - "1.4"     # 引用文件
+    - "2"       # 总体描述
+    - "2.1"     # 产品前景
+    - "2.1.1"   # 系统接口
+    - "2.1.2"   # 用户接口
+    # - "2.1.3"   # 硬件接口（暂不需要）
+    # - "2.1.4"   # 软件接口（合并到 3.1.3）
+    # - "2.1.5"   # 通信接口（合并到 3.1.4）
+    # - "2.1.6"   # 内存约束（暂不需要）
+    # - "2.1.7"   # 运行（暂不需要）
+    # - "2.1.8"   # 场地适应性（暂不需要）   
+    - "2.2"     # 产品功能
+    - "2.3"     # 用户特征
+    - "3"       # 具体需求
+    - "3.1"     # 外部接口需求
+    - "3.1.1"   # 用户接口
+    - "3.1.3"   # 软件接口
+    - "3.1.4"   # 通信接口
+    - "3.2"     # 功能需求
+  #  - "3.1.2"   # 硬件接口（暂不需要）    
+    - "3.3"     # 性能需求
+    - "3.4"     # 设计约束
+    - "3.5"     # 软件系统属性
+    - "3.5.1"   # 可靠性
+    - "3.5.2"   # 可用性
+    - "3.5.3"   # 安全性
+    - "3.5.4"   # 可维护性
+    # - "3.6"     # 其他需求（简化版）
+  
+  # 排除的章节（优先级高于 enabled）
+  excluded:
+    - "2.1.3"   # 硬件接口（暂不需要）
+    - "2.1.4"   # 软件接口（合并到 3.1.3）
+    - "2.1.5"   # 通信接口（合并到 3.1.4）
+    - "2.1.6"   # 内存约束（暂不需要）
+    - "2.1.7"   # 运行（暂不需要）
+    - "2.1.8"   # 场地适应性（暂不需要）
+    - "3.1.2"   # 硬件接口（暂不需要）
+    - "3.6"     # 其他需求（简化版）
+  
+  # 自定义章节顺序（空表示使用默认顺序）
+  custom_order: []
+
+content_templates:
+  # 第 1.1 节 - 目的
+  "1.1":
+    title: "目的"
+    template: |
+      本文档旨在明确"{project_name}"的软件需求规格，
+      为系统设计、开发、测试和验收提供依据。
+      
+      文档遵循 GB/T 9385-2008《计算机软件需求规格说明规范》标准，
+      详细描述系统的功能需求、性能需求、接口需求和设计约束。
+  
+  # 第 1.2 节 - 范围
+  "1.2":
+    title: "范围"
+    prompt: |
+      请从需求文件中提取以下信息：
+      1. 系统的主要功能模块（至少 3 个）
+      2. 涉及的业务流程
+      3. 对接的外部系统（部门）
+      4. 服务的用户群体
+    required_fields:
+      - 功能列表
+      - 业务流程
+      - 外部系统
+      - 用户群体
+  
+  # 第 1.3 节 - 定义
+  "1.3":
+    title: "定义、首字母缩写词和缩略语"
+    table_columns:
+      - "术语/缩写"
+      - "全称"
+      - "解释"
+    prompt: "请列出文档中所有专业术语、缩写词及其定义"
+  
+  # 第 1.4 节 - 引用文件
+  "1.4":
+    title: "引用文件"
+    list_style: "numbered"
+    prompt: "请列出所有引用的政策法规、标准规范和技术文档"
+  
+  # 第 2.1.1 节 - 系统接口
+  "2.1.1":
+    title: "系统接口"
+    table_columns:
+      - "部门"
+      - "对接系统"
+      - "数据内容"
+      - "更新频率"
+    prompt: |
+      请列出所有需要对接的外部系统：
+      1. 省级系统（如四川省低收入人口动态监测信息平台）
+      2. 市级部门系统（医保、教育、残联、房管等）
+      3. 其他相关系统
+  
+  # 第 3.2 节 - 功能需求
+  "3.2":
+    title: "功能需求"
+    structure: "按业务模块展开"
+    subsections:
+      - "介绍"
+      - "输入"
+      - "处理"
+      - "输出"
+      - "业务规则"
+      - "异常处理"
+    modules:
+      - "低保申请受理"
+      - "跨部门信息查询"
+      - "双向预警"
+      - "审核审批流程管理"
+      - "预警处置闭环管理"
+      - "低保对象动态管理"
+    prompt: |
+      针对每个功能模块，请详细描述：
+      1. 功能用途和业务场景
+      2. 需要的输入数据和参数
+      3. 处理逻辑和业务规则
+      4. 产生的输出结果
+      5. 特殊情况处理
+  
+  # 第 3.5.3 节 - 安全性
+  "3.5.3":
+    title: "安全性"
+    template: |
+      系统应具备完善的安全防护机制，包括但不限于：
+      
+      1. 身份认证安全
+      {auth_security}
+      
+      2. 访问控制安全
+      {access_control}
+      
+      3. 数据安全
+      {data_security}
+      
+      4. 审计日志
+      {audit_log}
+      
+      5. 隐私保护
+      {privacy_protection}
+    prompt: |
+      请从需求文件中提取所有与安全相关的需求：
+      - 身份认证要求（用户名密码、多因素认证等）
+      - 访问控制策略（角色权限、数据权限等）
+      - 数据加密要求（传输加密、存储加密等）
+      - 审计日志需求（操作记录、查询日志等）
+      - 隐私保护措施（脱敏显示、授权访问等）
+    required_fields:
+      - 认证
+      - 授权
+      - 加密
+      - 审计
+      - 隐私
+
+format:
+  font:
+    body:
+      family: "SimSun"
+      size: 12
+      line_spacing: 1.5
+    heading1:
+      family: "SimHei"
+      size: 16
+      bold: true
+      color: "#000000"
+    heading2:
+      family: "SimHei"
+      size: 14
+      bold: true
+      color: "#000000"
+    heading3:
+      family: "SimHei"
+      size: 13
+      bold: true
+      color: "#000000"
+  
+  page:
+    top_margin: 2.54
+    bottom_margin: 2.54
+    left_margin: 3.17
+    right_margin: 3.17
+    paper_size: "A4"
+  
+  numbering:
+    requirement_format: "REQ-{type}-{seq:03d}"
+    type_mapping:
+      FUNC: "功能需求"
+      IFACE: "接口需求"
+      PERF: "性能需求"
+      SEC: "安全需求"
+      OTHER: "其他需求"
+  
+  table:
+    style: "Table Grid"
+    header_bold: true
+    center_alignment: true
+    border_width: 0.5
+
+extraction_rules:
+  keywords:
+    - "应"
+    - "应该"
+    - "应当"
+    - "必须"
+    - "须"
+    - "需"
+    - "需要"
+    - "要求"
+    - "务必"
+    - "可以"
+    - "能够"
+    - "支持"
+    - "提供"
+    - "实现"
+    - "允许"
+    - "创建"
+    - "编辑"
+    - "删除"
+    - "查询"
+    - "搜索"
+    - "筛选"
+    - "排序"
+    - "导入"
+    - "导出"
+    - "上传"
+    - "下载"
+    - "保存"
+    - "提交"
+    - "取消"
+    - "确认"
+    - "登录"
+    - "注册"
+    - "验证"
+    - "通知"
+    - "提醒"
+    - "推送"
+    - "显示"
+    - "隐藏"
+    - "启用"
+    - "禁用"
+    - "配置"
+    - "设置"
+    - "管理"
+    - "权限"
+    - "角色"
+    - "模块"
+    - "功能"
+    - "页面"
+    - "界面"
+    - "表单"
+    - "列表"
+    - "详情"
+    - "分享"
+    - "收藏"
+    - "订阅"
+    - "同步"
+    - "更新"
+    - "刷新"
+    - "加载"
+    - "跳转"
+    - "返回"
+    - "成功"
+    - "失败"
+    - "错误"    
+  
+  ignore_patterns:
+    - "^\\s*#"
+    - "^\\s*-"
+    - "^[0-9]+\\."
+    - "^[（(][0-9]+[）)]"
+  
+  min_content_length: 30
+  merge_similar: true
+  preserve_formatting: false
+  max_keyword_distance: 5
+
+output:
+  mark_incomplete: true
+  incomplete_marker: "[待补充]"
+  include_source_trace: true
+  generate_index: true
+  add_revision_history: true
+  add_cover_page: true
+  add_toc: true
+  toc_depth: 3
+  page_numbering: true
+  page_number_position: "center"
+
+advanced:
+  enable_cache: true
+  cache_dir: ".srs_cache"
+  parallel_processing: true
+  max_workers: 4
+  retry_failed_extraction: true
+  max_retries: 3
+  log_level: "INFO"
+  verbose: false

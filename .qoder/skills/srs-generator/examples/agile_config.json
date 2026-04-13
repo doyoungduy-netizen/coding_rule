@@ -1,0 +1,87 @@
+{
+  "_comment": "敏捷开发配置 - 适用于迭代式需求管理",
+  "_version": "2.0",
+  "_description": "采用用户故事格式，适合敏捷开发团队",
+  
+  "project": {
+    "name": "${auto_detect}",
+    "version": "Sprint-${auto}"
+  },
+  
+  "chapters": {
+    "enabled": [
+      "1.2",
+      "2.2",
+      "3.2"
+    ],
+    "excluded": []
+  },
+  
+  "content_templates": {
+    "1.2": {
+      "title": "项目概述",
+      "prompt": "用简洁的语言描述：\n1. 项目的业务背景\n2. 目标用户群体\n3. 核心价值主张"
+    },
+    
+    "2.2": {
+      "title": "产品功能清单",
+      "template": "本产品提供以下核心功能：\n{feature_list}",
+      "prompt": "列出所有功能点，按优先级排序。"
+    },
+    
+    "3.2": {
+      "title": "用户故事与功能需求",
+      "structure": "按用户角色展开",
+      "subsections": ["用户故事", "验收标准", "功能描述", "优先级"],
+      "prompt": "请按以下格式描述每个需求：\n\n【用户故事】\n作为【角色】\n我想要【功能】\n以便于【业务价值】\n\n【验收标准】\nGiven【前提条件】\nWhen【操作】\nThen【预期结果】\n\n【功能描述】\n详细描述功能的具体表现和处理逻辑。\n\n【优先级】\nMust have / Should have / Could have / Won't have"
+    }
+  },
+  
+  "format": {
+    "font": {
+      "body": {
+        "family": "SimSun",
+        "size": 11,
+        "line_spacing": 1.5
+      },
+      "heading1": {
+        "family": "SimHei",
+        "size": 16,
+        "bold": true
+      },
+      "heading2": {
+        "family": "SimHei",
+        "size": 14,
+        "bold": true
+      },
+      "heading3": {
+        "family": "SimHei",
+        "size": 12,
+        "bold": true
+      }
+    },
+    "page": {
+      "top_margin": 2.54,
+      "bottom_margin": 2.54,
+      "left_margin": 2.54,
+      "right_margin": 2.54
+    },
+    "numbering": {
+      "requirement_format": "US-{seq:03d}",
+      "type_mapping": {
+        "US": "用户故事"
+      }
+    }
+  },
+  
+  "output": {
+    "mark_incomplete": false,
+    "incomplete_marker": "[TODO]",
+    "include_source_trace": false,
+    "generate_index": false,
+    "add_revision_history": false,
+    "add_cover_page": true,
+    "add_toc": false,
+    "page_numbering": false
+  }
+}

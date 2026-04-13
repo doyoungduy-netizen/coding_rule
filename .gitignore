@@ -1,0 +1,5 @@
+perm-auth/**/*.*
+docs/**/*.*
+.vscode/**/*.*
+docs/06-devops/cicd/Jenkinsfile
+docs/06-devops/deploy/Dockerfile

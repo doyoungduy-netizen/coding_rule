@@ -1,0 +1,110 @@
+{
+  "_comment": "简洁版配置 - 适用于快速原型和小型项目",
+  "_version": "2.0",
+  "_description": "只包含核心章节，忽略详细的非功能需求和附录",
+  
+  "project": {
+    "name": "${auto_detect}",
+    "version": "V1.0"
+  },
+  
+  "chapters": {
+    "enabled": [
+      "1",
+      "1.1",
+      "1.2",
+      "2",
+      "2.2",
+      "3",
+      "3.1",
+      "3.1.1",
+      "3.1.3",
+      "3.1.4",
+      "3.2",
+      "3.3",
+      "3.4",
+      "3.5",
+      "3.5.1",
+      "3.5.2",
+      "3.5.3"
+    ],
+    "excluded": [
+      "1.3",
+      "1.4",
+      "1.5",
+      "2.1.1",
+      "2.1.2",
+      "2.1.3",
+      "2.1.4",
+      "2.1.5",
+      "2.1.6",
+      "2.1.7",
+      "2.1.8",
+      "2.3",
+      "2.4",
+      "2.5",
+      "3.1.2",
+      "3.1.4",
+      "3.4.1",
+      "3.4.2",
+      "3.5.4",
+      "3.5.5",
+      "3.6",
+      "4",
+      "5"
+    ]
+  },
+  
+  "content_templates": {
+    "1.1": {
+      "title": "目的",
+      "template": "本文档描述{project_name}的核心功能和需求。"
+    },
+    "1.2": {
+      "title": "范围",
+      "prompt": "简要描述系统的主要功能和服务对象。"
+    },
+    "3.2": {
+      "title": "功能需求",
+      "structure": "按优先级排列",
+      "subsections": ["介绍", "输入", "处理", "输出"],
+      "prompt": "描述最重要的 3-5 个核心功能。"
+    }
+  },
+  
+  "format": {
+    "font": {
+      "body": {
+        "family": "SimSun",
+        "size": 12,
+        "line_spacing": 1.5
+      },
+      "heading1": {
+        "family": "SimHei",
+        "size": 16,
+        "bold": true
+      },
+      "heading2": {
+        "family": "SimHei",
+        "size": 14,
+        "bold": true
+      }
+    },
+    "page": {
+      "top_margin": 2.54,
+      "bottom_margin": 2.54,
+      "left_margin": 3.17,
+      "right_margin": 3.17
+    }
+  },
+  
+  "output": {
+    "mark_incomplete": false,
+    "incomplete_marker": "[待补充]",
+    "include_source_trace": false,
+    "generate_index": false,
+    "add_revision_history": false,
+    "add_cover_page": true,
+    "add_toc": false
+  }
+}
