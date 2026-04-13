@@ -1,0 +1,355 @@
+# =============================================================================
+# {项目名称} - Docker Compose 配置模板
+# =============================================================================
+# 功能说明：
+# - 完整的服务编排（应用 + MySQL + Redis + Nginx）
+# - 支持开发/测试/生产多环境
+# - 数据持久化配置
+# - 健康检查与依赖管理
+#
+# 使用方法：
+#   启动：docker-compose up -d
+#   停止：docker-compose down
+#   查看日志：docker-compose logs -f
+#   重启：docker-compose restart
+#
+# 占位符替换说明：
+# - {项目名称}      → 项目中文名称（如：权限管理系统）
+# - {project-name}  → 项目英文名称（kebab-case，如：perm-auth）
+# - {ProjectName}   → 项目英文名称（PascalCase，如：PermAuth）
+# - {project-name}-network → 网络名称（如：permauth-network）
+#
+# 作者: DevOps Engineer
+# 版本: 1.0.0
+# 日期: {日期}
+# =============================================================================
+
+version: '3.8'
+
+# =============================================================================
+# 服务定义
+# =============================================================================
+services:
+  # ---------------------------------------------------------------------------
+  # 1. {ProjectName} 应用服务
+  # ---------------------------------------------------------------------------
+  app:
+    build:
+      context: ../..  # 项目根目录
+      dockerfile: docs/06-devops/deploy/Dockerfile
+    image: "{project-name}:latest"
+    container_name: "{project-name}-app"
+    restart: unless-stopped
+    
+    # 端口映射
+    ports:
+      - "8080:8080"
+    
+    # 环境变量
+    environment:
+      # Spring 配置
+      - SPRING_PROFILES_ACTIVE=docker
+      - SERVER_PORT=8080
+      
+      # JVM 配置
+      - JAVA_OPTS=-Xms512m -Xmx1536m -XX:+UseG1GC
+      
+      # 数据库配置
+      # {project-name} - 数据库名称
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/{project-name}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME={project-name}
+      - SPRING_DATASOURCE_PASSWORD=YourPassword@2026
+      - SPRING_DATASOURCE_DRIVER_CLASS_NAME=com.mysql.cj.jdbc.Driver
+      
+      # 连接池配置
+      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=20
+      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=5
+      - SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT=30000
+      - SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT=600000
+      - SPRING_DATASOURCE_HIKARI_MAX_LIFETIME=1800000
+      
+      # Redis 配置
+      - SPRING_REDIS_HOST=redis
+      - SPRING_REDIS_PORT=6379
+      - SPRING_REDIS_PASSWORD=Redis@2026
+      - SPRING_REDIS_DATABASE=0
+      - SPRING_REDIS_TIMEOUT=3000
+      - SPRING_REDIS_LETTUCE_POOL_MAX_ACTIVE=8
+      - SPRING_REDIS_LETTUCE_POOL_MAX_IDLE=8
+      
+      # 日志配置
+      - LOGGING_LEVEL_ROOT=INFO
+      # {project-name} - 项目包名
+      - LOGGING_LEVEL_COM_COMPANY_{PROJECTNAME}=INFO
+      - LOGGING_FILE_PATH=/app/logs
+      
+      # 时区配置
+      - TZ=Asia/Shanghai
+    
+    # 依赖服务
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    
+    # 健康检查
+    healthcheck:
+      test: ["CMD", "curl", "-f", "-s", "http://localhost:8080/actuator/health/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    
+    # 网络配置
+    # {project-name}-network - 网络名称
+    networks:
+      - "{project-name}-network"
+    
+    # 数据卷
+    volumes:
+      - app-logs:/app/logs
+      - /etc/localtime:/etc/localtime:ro
+    
+    # 日志配置
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "10"
+
+  # ---------------------------------------------------------------------------
+  # 2. MySQL 数据库服务
+  # ---------------------------------------------------------------------------
+  mysql:
+    image: mysql:8.0.36
+    container_name: "{project-name}-mysql"
+    restart: unless-stopped
+    
+    # 端口映射（生产环境建议不暴露端口或使用受限访问）
+    ports:
+      - "3306:3306"
+    
+    # 环境变量
+    environment:
+      - MYSQL_ROOT_PASSWORD=Root@2026
+      # {project-name} - 数据库名称
+      - MYSQL_DATABASE={project-name}
+      - MYSQL_USER={project-name}
+      - MYSQL_PASSWORD=YourPassword@2026
+      - TZ=Asia/Shanghai
+    
+    # 命令参数
+    command: >
+      --default-authentication-plugin=mysql_native_password
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --innodb_buffer_pool_size=1G
+      --innodb_log_file_size=256M
+      --innodb_flush_log_at_trx_commit=2
+      --max_connections=500
+      --wait_timeout=600
+      --interactive_timeout=600
+      --log-error=/var/log/mysql/error.log
+      --slow-query-log=1
+      --slow-query-log-file=/var/log/mysql/slow.log
+      --long-query-time=1
+    
+    # 健康检查
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pRoot@2026"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    
+    # 网络配置
+    # {project-name}-network - 网络名称
+    networks:
+      - "{project-name}-network"
+    
+    # 数据卷
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - mysql-logs:/var/log/mysql
+      - ./init-scripts:/docker-entrypoint-initdb.d:ro
+      - /etc/localtime:/etc/localtime:ro
+    
+    # 日志配置
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "10"
+
+  # ---------------------------------------------------------------------------
+  # 3. Redis 缓存服务
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7.2-alpine
+    container_name: "{project-name}-redis"
+    restart: unless-stopped
+    
+    # 端口映射
+    ports:
+      - "6379:6379"
+    
+    # 命令参数
+    command: >
+      redis-server
+      --requirepass Redis@2026
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --save 900 1
+      --save 300 10
+      --save 60 10000
+    
+    # 健康检查
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "Redis@2026", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    
+    # 网络配置
+    # {project-name}-network - 网络名称
+    networks:
+      - "{project-name}-network"
+    
+    # 数据卷
+    volumes:
+      - redis-data:/data
+      - /etc/localtime:/etc/localtime:ro
+    
+    # 日志配置
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "10"
+
+  # ---------------------------------------------------------------------------
+  # 4. Nginx 反向代理服务
+  # ---------------------------------------------------------------------------
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: "{project-name}-nginx"
+    restart: unless-stopped
+    
+    # 端口映射
+    ports:
+      - "80:80"
+      - "443:443"
+    
+    # 依赖服务
+    depends_on:
+      app:
+        condition: service_healthy
+    
+    # 健康检查
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    
+    # 网络配置
+    # {project-name}-network - 网络名称
+    networks:
+      - "{project-name}-network"
+    
+    # 数据卷
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./nginx/html:/usr/share/nginx/html:ro
+      - nginx-logs:/var/log/nginx
+      - /etc/localtime:/etc/localtime:ro
+    
+    # 日志配置
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "10"
+
+# =============================================================================
+# 网络配置
+# =============================================================================
+# {project-name}-network - 网络名称
+networks:
+  "{project-name}-network":
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1
+
+# =============================================================================
+# 数据卷配置
+# =============================================================================
+volumes:
+  # 应用日志
+  app-logs:
+    driver: local
+  
+  # MySQL 数据
+  mysql-data:
+    driver: local
+  
+  # MySQL 日志
+  mysql-logs:
+    driver: local
+  
+  # Redis 数据
+  redis-data:
+    driver: local
+  
+  # Nginx 日志
+  nginx-logs:
+    driver: local

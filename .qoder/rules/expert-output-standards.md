@@ -1272,3 +1272,58 @@ Bug 修复:
 - 文件名中的变量部分 (如 `{项目名称}`, `{模块名}`) 必须使用实际项目信息替换
 - 引用其他专家产出物时，必须使用标准路径，便于跨专家定位和追溯
 - 文件生成后，在交接单中记录完整的文件路径清单
+
+---
+
+## 14. 模板引用规范
+
+### 14.1 模板库位置
+所有专家输出模板统一存放在 `.qoder/templates/` 目录下，按专家角色和产出物类型分层组织，与第 10 章定义的文档目录结构保持一致。
+
+### 14.2 模板引用规则
+- 各专家生成输出物时，**必须**首先读取对应的模板文件
+- 按模板的章节结构、格式规范和占位符体系生成实际文档
+- 将模板中的占位符（`{项目名称}`、`{模块名}`、`{版本号}` 等）替换为实际项目信息
+- 禁止脱离模板自行创建文档结构
+
+### 14.3 模板与专家对照表
+
+| 专家角色 | 模板文件 | 模板路径 |
+|----------|----------|----------|
+| 需求分析师 | SRS_TEMPLATE.md | `.qoder/templates/01-requirements/` |
+| 需求分析师 | BPF_TEMPLATE.md | `.qoder/templates/01-requirements/flow/` |
+| 需求分析师 | UC_TEMPLATE.md | `.qoder/templates/01-requirements/usecase/` |
+| 产品设计师 | IXD_TEMPLATE.md | `.qoder/templates/02-design/` |
+| 产品设计师 | UI_TEMPLATE.md | `.qoder/templates/02-design/` |
+| 产品设计师 | COMP_TEMPLATE.md | `.qoder/templates/02-design/components/` |
+| 系统架构师 | HLD_TEMPLATE.md | `.qoder/templates/03-architecture/` |
+| 系统架构师 | LLD_TEMPLATE.md | `.qoder/templates/03-architecture/` |
+| 系统架构师 | API_TEMPLATE.md | `.qoder/templates/03-architecture/` |
+| 系统架构师 | ARCH_TEMPLATE.md | `.qoder/templates/03-architecture/diagrams/` |
+| 系统架构师 | SEQ_TEMPLATE.md | `.qoder/templates/03-architecture/diagrams/` |
+| 数据库架构师 | DBDS_TEMPLATE.md | `.qoder/templates/04-database/` |
+| 数据库架构师 | DG_TEMPLATE.md | `.qoder/templates/04-database/` |
+| 数据库架构师 | DDL_TEMPLATE.sql | `.qoder/templates/04-database/ddl/` |
+| 数据库架构师 | INIT_DATA_TEMPLATE.sql | `.qoder/templates/04-database/ddl/` |
+| 数据库架构师 | ER_TEMPLATE.md | `.qoder/templates/04-database/er/` |
+| 测试工程师 | TP_TEMPLATE.md | `.qoder/templates/05-testing/` |
+| 测试工程师 | TR_TEMPLATE.md | `.qoder/templates/05-testing/` |
+| 测试工程师 | TC_TEMPLATE.md | `.qoder/templates/05-testing/testcase/` |
+| DevOps工程师 | OPS_TEMPLATE.md | `.qoder/templates/06-devops/` |
+| DevOps工程师 | Jenkinsfile_TEMPLATE | `.qoder/templates/06-devops/cicd/` |
+| DevOps工程师 | Dockerfile_TEMPLATE | `.qoder/templates/06-devops/deploy/` |
+| DevOps工程师 | docker-compose_TEMPLATE.yml | `.qoder/templates/06-devops/deploy/` |
+| DevOps工程师 | MON_TEMPLATE.md | `.qoder/templates/06-devops/monitor/` |
+| 技术文档工程师 | API_DOC_TEMPLATE.md | `.qoder/templates/07-delivery/` |
+| 技术文档工程师 | USER_MANUAL_TEMPLATE.md | `.qoder/templates/07-delivery/` |
+| 技术文档工程师 | RELEASE_TEMPLATE.md | `.qoder/templates/07-delivery/` |
+| 技术文档工程师 | DELIVERY_TEMPLATE.md | `.qoder/templates/07-delivery/` |
+| 所有专家 | HO_TEMPLATE.md | `.qoder/templates/handover/` |
+
+### 14.4 模板使用流程
+1. AI Agent 接收到文档生成任务
+2. 根据任务类型，在对照表中查找对应模板
+3. 读取模板文件内容
+4. 将占位符替换为实际项目信息
+5. 按模板结构填充业务内容
+6. 输出到 `expert-output-standards.md` 第10章定义的标准路径

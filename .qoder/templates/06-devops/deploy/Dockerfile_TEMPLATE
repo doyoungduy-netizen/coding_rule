@@ -1,0 +1,208 @@
+# =============================================================================
+# {项目名称} - Dockerfile 模板
+# =============================================================================
+# 功能说明：
+# - 多阶段构建（构建阶段 + 运行阶段）
+# - 基于 OpenJDK 17 轻量级镜像
+# - 优化镜像体积和安全
+# - 配置健康检查
+# - 非 root 用户运行
+#
+# 构建命令：
+#   docker build -t {project-name}:latest .
+#
+# 运行命令：
+#   docker run -d -p 8080:8080 --name {project-name} {project-name}:latest
+#
+# 占位符替换说明：
+# - {项目名称}      → 项目中文名称（如：权限管理系统）
+# - {project-name}  → 项目英文名称（kebab-case，如：perm-auth）
+# - {ProjectName}   → 项目英文名称（PascalCase，如：PermAuth）
+# - {project-name}-api    → API模块名称（根据实际调整）
+# - {project-name}-domain → Domain模块名称（根据实际调整）
+# - {project-name}-app    → App模块名称（根据实际调整）
+# - {project-name}-web    → Web模块名称（根据实际调整）
+#
+# 作者: DevOps Engineer
+# 版本: 1.0.0
+# 日期: {日期}
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 阶段 1：构建阶段 (Build Stage)
+# -----------------------------------------------------------------------------
+FROM maven:3.9-eclipse-temurin-17-alpine AS builder
+
+# 设置工作目录
+WORKDIR /build
+
+# 首先复制 Maven 配置（利用 Docker 缓存层）
+# {project-name}-* - 根据实际模块名称调整
+COPY pom.xml .
+COPY {project-name}-api/pom.xml {project-name}-api/
+COPY {project-name}-domain/pom.xml {project-name}-domain/
+COPY {project-name}-app/pom.xml {project-name}-app/
+COPY {project-name}-web/pom.xml {project-name}-web/
+
+# 下载依赖（利用缓存，只有 pom.xml 变化时才重新下载）
+RUN mvn dependency:go-offline -B
+
+# 复制源代码
+# {project-name}-* - 根据实际模块名称调整
+COPY {project-name}-api/src {project-name}-api/src
+COPY {project-name}-domain/src {project-name}-domain/src
+COPY {project-name}-app/src {project-name}-app/src
+COPY {project-name}-web/src {project-name}-web/src
+
+# 构建应用（跳过测试，在 CI/CD 中单独执行）
+RUN mvn clean package -DskipTests -B \
+    -Dmaven.javadoc.skip=true \
+    -Dmaven.source.skip=true \
+    -Dspring.profiles.active=prod
+
+# 提取构建产物
+# {project-name}-web - 根据实际启动模块调整
+RUN mkdir -p /app/target && \
+    cp {project-name}-web/target/*.jar /app/target/app.jar
+
+# -----------------------------------------------------------------------------
+# 阶段 2：运行阶段 (Runtime Stage)
+# -----------------------------------------------------------------------------
+FROM eclipse-temurin:17-jre-alpine
+
+# 维护者信息
+LABEL maintainer="DevOps Team <devops@company.com>" \
+      application="{ProjectName}" \
+      version="1.0.0" \
+      description="{项目名称}"
+
+# 构建参数
+ARG BUILD_DATE
+ARG VCS_REF
+ARG VERSION
+
+# 镜像标签
+LABEL org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.version="${VERSION}"
+
+# 设置时区
+ENV TZ=Asia/Shanghai
+RUN apk add --no-cache tzdata && \
+    cp /usr/share/zoneinfo/${TZ} /etc/localtime && \
+    echo ${TZ} > /etc/timezone && \
+    apk del tzdata
+
+# 安装必要的工具
+RUN apk add --no-cache \
+    curl \
+    jq \
+    fontconfig \
+    ttf-dejavu
+
+# 创建非 root 用户
+RUN addgroup -g 1000 appgroup && \
+    adduser -u 1000 -G appgroup -s /bin/sh -D appuser
+
+# 设置工作目录
+WORKDIR /app
+
+# 创建必要的目录
+RUN mkdir -p /app/logs /app/config /app/tmp && \
+    chown -R appuser:appgroup /app
+
+# 从构建阶段复制 JAR 文件
+COPY --from=builder --chown=appuser:appgroup /app/target/app.jar /app/app.jar
+
+# 复制启动脚本
+COPY --chown=appuser:appgroup <<'EOF' /app/entrypoint.sh
+#!/bin/sh
+set -e
+
+# 打印启动信息
+echo "========================================"
+echo "{项目名称}"
+echo "版本: ${VERSION:-unknown}"
+echo "Java 版本:"
+java -version
+echo "========================================"
+
+# JVM 参数配置
+JAVA_OPTS_DEFAULT="-server \
+    -Djava.security.egd=file:/dev/./urandom \
+    -Dfile.encoding=UTF-8 \
+    -Duser.timezone=Asia/Shanghai \
+    -Dspring.backgroundpreinitializer.ignore=true"
+
+# 内存参数（根据容器限制自动调整）
+if [ -n "${JAVA_OPTS}" ]; then
+    echo "使用自定义 JVM 参数: ${JAVA_OPTS}"
+else
+    # 自动检测容器内存限制
+    if [ -f /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+        MEM_LIMIT=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes)
+        # 如果内存限制大于 1GB，设置合理的堆内存
+        if [ "$MEM_LIMIT" -gt 1073741824 ]; then
+            JAVA_OPTS="-Xms512m -Xmx1536m"
+        else
+            JAVA_OPTS="-Xms256m -Xmx512m"
+        fi
+    else
+        JAVA_OPTS="-Xms512m -Xmx1536m"
+    fi
+    echo "使用默认 JVM 内存参数: ${JAVA_OPTS}"
+fi
+
+# GC 参数
+GC_OPTS="-XX:+UseG1GC \
+    -XX:MaxGCPauseMillis=200 \
+    -XX:+DisableExplicitGC \
+    -XX:+HeapDumpOnOutOfMemoryError \
+    -XX:HeapDumpPath=/app/logs/heapdump.hprof"
+
+# 性能优化参数
+PERFORMANCE_OPTS="-XX:+UseStringDeduplication \
+    -XX:+OptimizeStringConcat \
+    -XX:+UseCompressedOops"
+
+# 调试参数（仅在 DEBUG 模式下启用）
+DEBUG_OPTS=""
+if [ "${DEBUG}" = "true" ]; then
+    DEBUG_OPTS="-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005"
+    echo "调试模式已启用，端口: 5005"
+fi
+
+# 合并所有参数
+export JAVA_OPTS="${JAVA_OPTS_DEFAULT} ${JAVA_OPTS} ${GC_OPTS} ${PERFORMANCE_OPTS} ${DEBUG_OPTS}"
+
+echo "启动应用..."
+echo "JVM 参数: ${JAVA_OPTS}"
+
+# 执行应用
+exec java ${JAVA_OPTS} \
+    -jar /app/app.jar \
+    --spring.profiles.active=${SPRING_PROFILES_ACTIVE:-prod} \
+    "$@"
+EOF
+
+# 设置脚本权限
+RUN chmod +x /app/entrypoint.sh
+
+# 切换到非 root 用户
+USER appuser
+
+# 暴露端口
+EXPOSE 8080
+
+# 健康检查
+HEALTHCHECK --interval=30s \
+            --timeout=10s \
+            --start-period=60s \
+            --retries=3 \
+    CMD curl -f -s http://localhost:8080/actuator/health/liveness > /dev/null || exit 1
+
+# 使用启动脚本作为入口点
+ENTRYPOINT ["/app/entrypoint.sh"]
+
+# 默认命令
+CMD []

@@ -1,0 +1,780 @@
+/**
+ * {项目名称} - Jenkins CI/CD Pipeline 模板
+ * 
+ * 功能说明：
+ * - 支持多环境部署（DEV/TEST/PROD）
+ * - 代码质量检查（Checkstyle + SonarQube）
+ * - 自动化测试与构建
+ * - Docker 镜像构建与推送
+ * - 健康检查与自动回滚
+ * - 多渠道通知（邮件/钉钉）
+ * 
+ * 环境要求：
+ * - Jenkins 2.400+
+ * - Maven 3.9+
+ * - Docker 24+
+ * - Kubernetes 1.28+
+ * 
+ * 占位符替换说明：
+ * - {项目名称}      → 项目中文名称（如：权限管理系统）
+ * - {project-name}  → 项目英文名称（kebab-case，如：perm-auth）
+ * - {ProjectName}   → 项目英文名称（PascalCase，如：PermAuth）
+ * - {registry}      → Docker镜像仓库地址（如：registry.company.com）
+ * - {namespace}     → Docker镜像命名空间（如：permauth）
+ * 
+ * 作者: DevOps Engineer
+ * 版本: 1.0.0
+ * 日期: {日期}
+ */
+
+pipeline {
+    agent any
+    
+    // 环境变量配置
+    environment {
+        // {项目名称} 项目配置
+        PROJECT_NAME = '{project-name}'
+        PROJECT_VERSION = readMavenPom().getVersion()
+        GIT_BRANCH = env.BRANCH_NAME ?: 'main'
+        
+        // Docker 配置
+        // {registry} - Docker镜像仓库地址
+        DOCKER_REGISTRY = '{registry}'
+        // {namespace} - Docker镜像命名空间
+        DOCKER_NAMESPACE = '{namespace}'
+        DOCKER_IMAGE = "${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/${PROJECT_NAME}"
+        DOCKER_CREDENTIALS = 'docker-registry-credentials'
+        
+        // SonarQube 配置
+        SONARQUBE_SERVER = 'SonarQube'
+        SONARQUBE_TOKEN = credentials('sonarqube-token')
+        
+        // 部署配置
+        KUBECONFIG_DEV = credentials('kubeconfig-dev')
+        KUBECONFIG_TEST = credentials('kubeconfig-test')
+        KUBECONFIG_PROD = credentials('kubeconfig-prod')
+        
+        // 通知配置
+        DINGTALK_WEBHOOK = credentials('dingtalk-webhook')
+        EMAIL_RECIPIENTS = 'devops@company.com,backend@company.com'
+        
+        // 构建时间戳
+        BUILD_TIMESTAMP = sh(script: 'date +%Y%m%d%H%M%S', returnStdout: true).trim()
+        IMAGE_TAG = "${PROJECT_VERSION}-${BUILD_TIMESTAMP}-${env.BUILD_NUMBER}"
+    }
+    
+    // 参数化构建
+    parameters {
+        choice(
+            name: 'DEPLOY_ENV',
+            choices: ['dev', 'test', 'prod'],
+            description: '部署目标环境'
+        )
+        booleanParam(
+            name: 'SKIP_TESTS',
+            defaultValue: false,
+            description: '是否跳过测试'
+        )
+        booleanParam(
+            name: 'SKIP_SONAR',
+            defaultValue: false,
+            description: '是否跳过 SonarQube 扫描'
+        )
+        booleanParam(
+            name: 'FORCE_DEPLOY',
+            defaultValue: false,
+            description: '强制部署（跳过部分检查）'
+        )
+    }
+    
+    // 选项配置
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '5'))
+        timeout(time: 60, unit: 'MINUTES')
+        disableConcurrentBuilds()
+        timestamps()
+        ansiColor('xterm')
+    }
+    
+    // 触发器配置
+    triggers {
+        // 定时构建：每天凌晨 2 点执行
+        cron('H 2 * * *')
+        // GitHub webhook 触发
+        githubPush()
+    }
+    
+    stages {
+        // ==========================================
+        // Stage 1: 初始化
+        // ==========================================
+        stage('初始化') {
+            steps {
+                script {
+                    echo "========================================"
+                    echo "项目: ${PROJECT_NAME}"
+                    echo "版本: ${PROJECT_VERSION}"
+                    echo "分支: ${GIT_BRANCH}"
+                    echo "构建号: ${env.BUILD_NUMBER}"
+                    echo "部署环境: ${params.DEPLOY_ENV}"
+                    echo "镜像标签: ${IMAGE_TAG}"
+                    echo "========================================"
+                    
+                    // 生产环境部署权限检查
+                    if (params.DEPLOY_ENV == 'prod') {
+                        if (GIT_BRANCH != 'main' && GIT_BRANCH != 'master') {
+                            error("生产环境只能从 main/master 分支部署！当前分支: ${GIT_BRANCH}")
+                        }
+                        if (!params.FORCE_DEPLOY) {
+                            input message: '确认部署到生产环境？', ok: '确认',
+                                  submitterParameter: 'APPROVER'
+                            echo "生产环境部署已获批准，批准人: ${APPROVER}"
+                        }
+                    }
+                    
+                    // 设置环境特定的变量
+                    switch(params.DEPLOY_ENV) {
+                        case 'dev':
+                            env.KUBECONFIG = KUBECONFIG_DEV
+                            env.REPLICAS = '1'
+                            env.RESOURCES_CPU = '500m'
+                            env.RESOURCES_MEM = '1Gi'
+                            break
+                        case 'test':
+                            env.KUBECONFIG = KUBECONFIG_TEST
+                            env.REPLICAS = '2'
+                            env.RESOURCES_CPU = '1000m'
+                            env.RESOURCES_MEM = '2Gi'
+                            break
+                        case 'prod':
+                            env.KUBECONFIG = KUBECONFIG_PROD
+                            env.REPLICAS = '3'
+                            env.RESOURCES_CPU = '2000m'
+                            env.RESOURCES_MEM = '4Gi'
+                            break
+                    }
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 2: 代码检出
+        // ==========================================
+        stage('代码检出') {
+            steps {
+                checkout scm
+                
+                script {
+                    // 记录 Git 提交信息
+                    env.GIT_COMMIT_SHORT = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+                    env.GIT_COMMIT_MSG = sh(
+                        script: 'git log -1 --pretty=%B',
+                        returnStdout: true
+                    ).trim()
+                    env.GIT_AUTHOR = sh(
+                        script: 'git log -1 --pretty=%an',
+                        returnStdout: true
+                    ).trim()
+                    
+                    echo "Git Commit: ${env.GIT_COMMIT_SHORT}"
+                    echo "Author: ${env.GIT_AUTHOR}"
+                    echo "Message: ${env.GIT_COMMIT_MSG}"
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 3: 代码质量检查
+        // ==========================================
+        stage('代码质量检查') {
+            parallel {
+                stage('Checkstyle') {
+                    steps {
+                        sh '''
+                            mvn checkstyle:check \
+                                -Dcheckstyle.config.location=checkstyle.xml \
+                                -Dcheckstyle.consoleOutput=true \
+                                -f pom.xml
+                        '''
+                    }
+                    post {
+                        always {
+                            recordIssues(
+                                enabledForFailure: true,
+                                tools: [checkStyle(pattern: '**/target/checkstyle-result.xml')]
+                            )
+                        }
+                    }
+                }
+                
+                stage('SpotBugs') {
+                    steps {
+                        sh 'mvn spotbugs:check -f pom.xml'
+                    }
+                    post {
+                        always {
+                            recordIssues(
+                                enabledForFailure: true,
+                                tools: [spotBugs(pattern: '**/target/spotbugsXml.xml')]
+                            )
+                        }
+                    }
+                }
+                
+                stage('SonarQube') {
+                    when {
+                        not { params.SKIP_SONAR }
+                    }
+                    steps {
+                        withSonarQubeEnv('SonarQube') {
+                            sh """
+                                mvn sonar:sonar \
+                                    -Dsonar.projectKey=${PROJECT_NAME} \
+                                    -Dsonar.projectName="{项目名称}" \
+                                    -Dsonar.projectVersion=${PROJECT_VERSION} \
+                                    -Dsonar.sources=src/main/java \
+                                    -Dsonar.tests=src/test/java \
+                                    -Dsonar.java.binaries=target/classes \
+                                    -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \
+                                    -Dsonar.exclusions=**/generated-sources/**,**/target/**
+                            """
+                        }
+                        
+                        // 等待 SonarQube 质量门
+                        timeout(time: 10, unit: 'MINUTES') {
+                            waitForQualityGate abortPipeline: true
+                        }
+                    }
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 4: 单元测试
+        // ==========================================
+        stage('单元测试') {
+            when {
+                not { params.SKIP_TESTS }
+            }
+            steps {
+                sh '''
+                    mvn clean test \
+                        -Dmaven.test.failure.ignore=false \
+                        -Dspring.profiles.active=test \
+                        -f pom.xml
+                '''
+            }
+            post {
+                always {
+                    // 收集测试结果
+                    junit testResults: '**/target/surefire-reports/*.xml',
+                          allowEmptyResults: true
+                    
+                    // 收集 JaCoCo 覆盖率报告
+                    jacoco(
+                        execPattern: '**/target/jacoco.exec',
+                        classPattern: '**/target/classes',
+                        sourcePattern: '**/src/main/java',
+                        exclusionPattern: '**/target/**,**/*Test*,**/generated-sources/**'
+                    )
+                    
+                    // 发布 Allure 报告
+                    allure([
+                        includeProperties: false,
+                        jdk: '',
+                        properties: [],
+                        reportBuildPolicy: 'ALWAYS',
+                        results: [[path: 'target/allure-results']]
+                    ])
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 5: 构建打包
+        // ==========================================
+        stage('构建打包') {
+            steps {
+                sh """
+                    mvn clean package -DskipTests=${params.SKIP_TESTS} \
+                        -Dspring.profiles.active=${params.DEPLOY_ENV} \
+                        -f pom.xml
+                """
+                
+                // 归档构建产物
+                archiveArtifacts(
+                    artifacts: '**/target/*.jar,**/target/*.war',
+                    fingerprint: true,
+                    onlyIfSuccessful: true
+                )
+                
+                // 记录构建产物信息
+                script {
+                    def artifacts = findFiles(glob: '**/target/*.jar')
+                    if (artifacts.length > 0) {
+                        env.ARTIFACT_PATH = artifacts[0].path
+                        env.ARTIFACT_NAME = artifacts[0].name
+                        echo "构建产物: ${env.ARTIFACT_NAME}"
+                    }
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 6: Docker 镜像构建
+        // ==========================================
+        stage('Docker 镜像构建') {
+            steps {
+                script {
+                    // 登录 Docker Registry
+                    withCredentials([usernamePassword(
+                        credentialsId: DOCKER_CREDENTIALS,
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )]) {
+                        sh """
+                            echo "\${DOCKER_PASS}" | docker login ${DOCKER_REGISTRY} \
+                                -u "\${DOCKER_USER}" --password-stdin
+                        """
+                    }
+                    
+                    // 构建 Docker 镜像
+                    // {project-name}-web - 根据实际模块名称调整
+                    def dockerfilePath = '{project-name}-web/Dockerfile'
+                    if (!fileExists(dockerfilePath)) {
+                        dockerfilePath = 'Dockerfile'
+                    }
+                    
+                    sh """
+                        docker build \
+                            --file ${dockerfilePath} \
+                            --tag ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                            --tag ${DOCKER_IMAGE}:latest \
+                            --tag ${DOCKER_IMAGE}:${PROJECT_VERSION} \
+                            --build-arg JAR_FILE=${env.ARTIFACT_NAME ?: '{project-name}-web-*.jar'} \
+                            --build-arg BUILD_DATE=${BUILD_TIMESTAMP} \
+                            --build-arg VCS_REF=${env.GIT_COMMIT_SHORT} \
+                            --build-arg VERSION=${PROJECT_VERSION} \
+                            .
+                    """
+                    
+                    // 扫描镜像安全漏洞
+                    sh """
+                        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                            -v ${WORKSPACE}/trivy-cache:/root/.cache/ \
+                            aquasec/trivy:latest image \
+                            --severity HIGH,CRITICAL \
+                            --exit-code 0 \
+                            --format table \
+                            ${DOCKER_IMAGE}:${IMAGE_TAG} > trivy-report.txt
+                    """
+                    archiveArtifacts artifacts: 'trivy-report.txt'
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 7: 镜像推送
+        // ==========================================
+        stage('镜像推送') {
+            steps {
+                script {
+                    // 推送镜像到仓库
+                    sh """
+                        docker push ${DOCKER_IMAGE}:${IMAGE_TAG}
+                        docker push ${DOCKER_IMAGE}:latest
+                        docker push ${DOCKER_IMAGE}:${PROJECT_VERSION}
+                    """
+                    
+                    // 清理本地镜像
+                    sh """
+                        docker rmi ${DOCKER_IMAGE}:${IMAGE_TAG} || true
+                        docker rmi ${DOCKER_IMAGE}:latest || true
+                        docker rmi ${DOCKER_IMAGE}:${PROJECT_VERSION} || true
+                    """
+                    
+                    echo "镜像推送成功: ${DOCKER_IMAGE}:${IMAGE_TAG}"
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 8: 部署到 Kubernetes
+        // ==========================================
+        stage('部署') {
+            steps {
+                script {
+                    def namespace = params.DEPLOY_ENV
+                    def deploymentName = PROJECT_NAME
+                    
+                    // 创建或更新 Kubernetes 配置
+                    writeFile file: 'k8s-deployment.yaml', text: """
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${deploymentName}
+  namespace: ${namespace}
+  labels:
+    app: ${PROJECT_NAME}
+    version: ${PROJECT_VERSION}
+    environment: ${params.DEPLOY_ENV}
+spec:
+  replicas: ${env.REPLICAS}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: ${PROJECT_NAME}
+  template:
+    metadata:
+      labels:
+        app: ${PROJECT_NAME}
+        version: ${PROJECT_VERSION}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/actuator/prometheus"
+        build.timestamp: "${BUILD_TIMESTAMP}"
+        git.commit: "${env.GIT_COMMIT_SHORT}"
+    spec:
+      containers:
+      - name: ${PROJECT_NAME}
+        image: ${DOCKER_IMAGE}:${IMAGE_TAG}
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: SPRING_PROFILES_ACTIVE
+          value: "${params.DEPLOY_ENV}"
+        - name: JAVA_OPTS
+          value: "-Xms512m -Xmx1536m -XX:+UseG1GC"
+        - name: TZ
+          value: "Asia/Shanghai"
+        resources:
+          requests:
+            cpu: "${env.RESOURCES_CPU}"
+            memory: "${env.RESOURCES_MEM}"
+          limits:
+            cpu: "${env.RESOURCES_CPU}"
+            memory: "${env.RESOURCES_MEM}"
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        volumeMounts:
+        - name: logs
+          mountPath: /app/logs
+      volumes:
+      - name: logs
+        emptyDir: {}
+      imagePullSecrets:
+      - name: regcred
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${deploymentName}
+  namespace: ${namespace}
+  labels:
+    app: ${PROJECT_NAME}
+spec:
+  selector:
+    app: ${PROJECT_NAME}
+  ports:
+  - port: 80
+    targetPort: 8080
+    name: http
+  type: ClusterIP
+"""
+                    
+                    // 应用部署
+                    withCredentials([file(
+                        credentialsId: "kubeconfig-${params.DEPLOY_ENV}",
+                        variable: 'KUBECONFIG_FILE'
+                    )]) {
+                        sh """
+                            export KUBECONFIG=\${KUBECONFIG_FILE}
+                            
+                            # 创建命名空间（如果不存在）
+                            kubectl create namespace ${namespace} --dry-run=client -o yaml | kubectl apply -f -
+                            
+                            # 应用部署
+                            kubectl apply -f k8s-deployment.yaml
+                            
+                            # 等待部署完成
+                            kubectl rollout status deployment/${deploymentName} \
+                                -n ${namespace} \
+                                --timeout=300s
+                        """
+                    }
+                    
+                    // 保存部署配置用于回滚
+                    sh "cp k8s-deployment.yaml k8s-deployment-${params.DEPLOY_ENV}-${BUILD_TIMESTAMP}.yaml"
+                    archiveArtifacts artifacts: "k8s-deployment-${params.DEPLOY_ENV}-${BUILD_TIMESTAMP}.yaml"
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 9: 健康检查
+        // ==========================================
+        stage('健康检查') {
+            steps {
+                script {
+                    def namespace = params.DEPLOY_ENV
+                    def serviceName = PROJECT_NAME
+                    def healthCheckUrl = ""
+                    
+                    // 根据环境获取服务地址
+                    // {project-name} - 根据实际域名调整
+                    switch(params.DEPLOY_ENV) {
+                        case 'dev':
+                            healthCheckUrl = "http://{project-name}-dev.company.com/actuator/health"
+                            break
+                        case 'test':
+                            healthCheckUrl = "http://{project-name}-test.company.com/actuator/health"
+                            break
+                        case 'prod':
+                            healthCheckUrl = "http://{project-name}.company.com/actuator/health"
+                            break
+                    }
+                    
+                    // 等待服务就绪
+                    echo "等待服务就绪..."
+                    sleep(time: 30, unit: 'SECONDS')
+                    
+                    // 执行健康检查
+                    def maxRetries = 10
+                    def retryCount = 0
+                    def healthy = false
+                    
+                    while (retryCount < maxRetries && !healthy) {
+                        try {
+                            def response = sh(
+                                script: """
+                                    curl -s -o /dev/null -w "%{http_code}" \
+                                        --max-time 10 \
+                                        ${healthCheckUrl} || echo "000"
+                                """,
+                                returnStdout: true
+                            ).trim()
+                            
+                            if (response == '200') {
+                                healthy = true
+                                echo "健康检查通过！"
+                            } else {
+                                retryCount++
+                                echo "健康检查失败 (HTTP ${response})，重试 ${retryCount}/${maxRetries}..."
+                                sleep(time: 10, unit: 'SECONDS')
+                            }
+                        } catch (Exception e) {
+                            retryCount++
+                            echo "健康检查异常: ${e.message}，重试 ${retryCount}/${maxRetries}..."
+                            sleep(time: 10, unit: 'SECONDS')
+                        }
+                    }
+                    
+                    if (!healthy) {
+                        error("健康检查失败，部署可能存在问题！")
+                    }
+                    
+                    // 验证关键接口
+                    sh """
+                        echo "验证应用信息接口..."
+                        curl -s ${healthCheckUrl}/info | jq . || true
+                        
+                        echo "验证指标接口..."
+                        curl -s ${healthCheckUrl}/prometheus | head -20 || true
+                    """
+                }
+            }
+        }
+        
+        // ==========================================
+        // Stage 10: 冒烟测试
+        // ==========================================
+        stage('冒烟测试') {
+            when {
+                not { params.SKIP_TESTS }
+            }
+            steps {
+                script {
+                    def baseUrl = ""
+                    // {project-name} - 根据实际域名调整
+                    switch(params.DEPLOY_ENV) {
+                        case 'dev':
+                            baseUrl = "http://{project-name}-dev.company.com"
+                            break
+                        case 'test':
+                            baseUrl = "http://{project-name}-test.company.com"
+                            break
+                        case 'prod':
+                            baseUrl = "http://{project-name}.company.com"
+                            break
+                    }
+                    
+                    // 执行冒烟测试
+                    sh """
+                        echo "测试登录接口..."
+                        curl -s -X POST ${baseUrl}/api/v1/auth/login \
+                            -H "Content-Type: application/json" \
+                            -d '{"username":"admin","password":"admin123"}' \
+                            | jq . || true
+                        
+                        echo "测试健康检查接口..."
+                        curl -s ${baseUrl}/actuator/health | jq . || true
+                        
+                        echo "测试 API 文档..."
+                        curl -s -o /dev/null -w "%{http_code}" ${baseUrl}/doc.html || true
+                    """
+                }
+            }
+        }
+    }
+    
+    // ==========================================
+    // 后置处理
+    // ==========================================
+    post {
+        always {
+            // 清理工作空间
+            cleanWs(
+                deleteDirs: true,
+                notFailBuild: true
+            )
+            
+            // 发送通知
+            script {
+                sendNotifications(currentBuild.result ?: 'SUCCESS')
+            }
+        }
+        
+        success {
+            script {
+                echo "========================================"
+                echo "构建成功！"
+                echo "镜像: ${DOCKER_IMAGE}:${IMAGE_TAG}"
+                echo "环境: ${params.DEPLOY_ENV}"
+                echo "========================================"
+            }
+        }
+        
+        failure {
+            script {
+                echo "========================================"
+                echo "构建失败！"
+                echo "准备执行回滚..."
+                echo "========================================"
+                
+                // 尝试回滚
+                try {
+                    rollback(params.DEPLOY_ENV)
+                } catch (Exception e) {
+                    echo "回滚失败: ${e.message}"
+                }
+            }
+        }
+        
+        unstable {
+            script {
+                echo "构建不稳定，请检查测试报告和代码质量"
+            }
+        }
+    }
+}
+
+// ==========================================
+// 通知函数
+// ==========================================
+def sendNotifications(String buildStatus) {
+    def color = buildStatus == 'SUCCESS' ? 'good' : 'danger'
+    def subject = "${PROJECT_NAME} - ${buildStatus} - Build #${env.BUILD_NUMBER}"
+    def summary = """
+构建状态: ${buildStatus}
+项目名称: ${PROJECT_NAME}
+版本: ${PROJECT_VERSION}
+构建号: ${env.BUILD_NUMBER}
+分支: ${GIT_BRANCH}
+提交: ${env.GIT_COMMIT_SHORT}
+作者: ${env.GIT_AUTHOR}
+环境: ${params.DEPLOY_ENV}
+镜像: ${DOCKER_IMAGE}:${IMAGE_TAG}
+构建链接: ${env.BUILD_URL}
+"""
+    
+    // 邮件通知
+    emailext(
+        subject: subject,
+        body: summary,
+        to: EMAIL_RECIPIENTS,
+        mimeType: 'text/plain'
+    )
+    
+    // 钉钉通知
+    dingtalk(
+        robot: DINGTALK_WEBHOOK,
+        type: 'MARKDOWN',
+        title: subject,
+        text: """
+## {项目名称} 构建${buildStatus == 'SUCCESS' ? '成功' : '失败'}
+
+| 项目 | 内容 |
+|------|------|
+| 状态 | ${buildStatus == 'SUCCESS' ? '✅ 成功' : '❌ 失败'} |
+| 版本 | ${PROJECT_VERSION} |
+| 环境 | ${params.DEPLOY_ENV} |
+| 构建号 | #${env.BUILD_NUMBER} |
+| 分支 | ${GIT_BRANCH} |
+| 提交 | ${env.GIT_COMMIT_SHORT} |
+| 作者 | ${env.GIT_AUTHOR} |
+
+[查看构建详情](${env.BUILD_URL})
+"""
+    )
+}
+
+// ==========================================
+// 回滚函数
+// ==========================================
+def rollback(String environment) {
+    echo "执行 ${environment} 环境回滚..."
+    
+    withCredentials([file(
+        credentialsId: "kubeconfig-${environment}",
+        variable: 'KUBECONFIG_FILE'
+    )]) {
+        sh """
+            export KUBECONFIG=\${KUBECONFIG_FILE}
+            
+            # 查看历史版本
+            kubectl rollout history deployment/${PROJECT_NAME} -n ${environment}
+            
+            # 回滚到上一个版本
+            kubectl rollout undo deployment/${PROJECT_NAME} -n ${environment}
+            
+            # 等待回滚完成
+            kubectl rollout status deployment/${PROJECT_NAME} -n ${environment} --timeout=300s
+        """
+    }
+    
+    echo "回滚完成！"
+}
