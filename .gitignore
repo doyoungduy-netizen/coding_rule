@@ -7,3 +7,5 @@ docs/06-devops/deploy/Dockerfile
 source_code/**/*.*
 .gitignore
 perm-auth.rar
+docs.rar
+source_code.rar
